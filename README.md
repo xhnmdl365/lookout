@@ -115,7 +115,8 @@ status and the state of the PRs it mentioned that day: one line per task you wor
 ✅ finished, ⛔ blocked or waiting, ⏳ in progress, and one line for the PRs you reviewed. It opens
 with a short overall paragraph: where the time went, from how long each task was worked on that
 day, what was finished, and what has been open for days. Quick questions and chores on your own
-tools are left out. Past days only change when you edit them.
+tools are left out. Past days only change when you edit them. Weekend days you didn't work are
+skipped when paging and greyed out in the calendar.
 
 ## Requirements
 

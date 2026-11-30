@@ -36,7 +36,8 @@ final class Store: ObservableObject {
         integrations.filter { $0.state == .signedOut && !hiddenSignInWarnings.contains($0.id) }
     }
     @Published var runs: [JudgeRun] = []
-    @Published var days: [String] = []        // snapshot days, oldest first
+    @Published var days: [String] = []        // snapshot days, oldest first, without weekends nobody worked
+    var quietWeekends: [String: Bool] = [:]   // past weekend days -> nothing was worked in them
     @Published var summarizing: String?       // the day Claude is summarizing
     @Published var todos: [Todo] = []         // the user's own to-dos, kept in todos.json
     @Published var addingTodo = false         // the new to-do form is open

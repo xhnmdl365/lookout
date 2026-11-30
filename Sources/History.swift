@@ -19,10 +19,31 @@ extension Store {
         if notify { objectWillChange.send() }
     }
 
+    // Past weekend days with no work on them are left out of paging and the calendar, as if the
+    // app hadn't run; the panel keeps a snapshot of every day it's open, worked or not.
     func refreshDays() {
+        let today = dayKey(Date())
         let found = ((try? FileManager.default.contentsOfDirectory(atPath: daysDir.path)) ?? [])
             .filter { $0.hasSuffix(".json") }.map { String($0.dropLast(5)) }.sorted()
+            .filter { $0 == today || !quietWeekend($0) }
         if found != days { days = found }
+    }
+
+    // A past Saturday or Sunday on which nothing was worked in. Read once per day: past days
+    // don't change.
+    private func quietWeekend(_ day: String) -> Bool {
+        if let known = quietWeekends[day] { return known }
+        let quiet = Calendar.current.isDateInWeekend(dayDate(day)) && loadSnapshot(day).map { worked(in: $0).isEmpty } != false
+        quietWeekends[day] = quiet
+        return quiet
+    }
+
+    // What was worked in on a day. A task marked done then without being touched (an idle one
+    // cleared away, archived, closed by a rule) did no work; but a to-do has nothing to touch, so
+    // doing it is the work, and one done that day counts.
+    func worked(in snap: DaySnapshot) -> [SnapTask] {
+        let start = dayDate(snap.day).timeIntervalSince1970, end = start + 86400
+        return snap.tasks.filter { (start..<end).contains($0.lastActivity) || ($0.todo == true && snap.isDone($0)) }
     }
 
     // Only today's file is ever rewritten from live data, so past days stay as they were.
@@ -93,12 +114,9 @@ extension Store {
 
     func summarize(_ day: String) {
         guard summarizing == nil, let snap = loadSnapshot(day), !snap.tasks.isEmpty else { return }
-        // Only what was worked in that day. A task marked done then without being touched (an
-        // idle one cleared away, archived, closed by a rule) did no work worth reporting; but a
-        // to-do has nothing to touch, so doing it is the work, and one done that day counts.
-        // Done ones first, then the most recently worked in.
+        // Only what was worked in that day; done ones first, then the most recently worked in.
         let start = dayDate(day).timeIntervalSince1970, end = start + 86400
-        let moved = snap.tasks.filter { (start..<end).contains($0.lastActivity) || ($0.todo == true && snap.isDone($0)) }
+        let moved = worked(in: snap)
             .sorted { (snap.isDone($0) ? 1 : 0, $0.lastActivity) > (snap.isDone($1) ? 1 : 0, $1.lastActivity) }
         guard !moved.isEmpty, let claude = Tools.claude else { return }
         // Each task's transcript, for what it did that day; read off the main thread below.
