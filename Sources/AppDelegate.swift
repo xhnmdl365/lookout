@@ -58,17 +58,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         UserDefaults.standard.set(try? JSONEncoder().encode(p), forKey: placementKey)
     }
 
+    private func describePanel() -> String {
+        "panel on \(panel.screen?.localizedName ?? "no screen") at \(Int(panel.frame.minX)),\(Int(panel.frame.minY))"
+    }
+
     // Puts the panel back where the user left it, if that screen is connected; otherwise it stays
     // where macOS put it, and goes back once that screen returns.
     private func restorePlacement() {
         guard let data = UserDefaults.standard.data(forKey: placementKey),
-              let p = try? JSONDecoder().decode(Placement.self, from: data),
-              let screen = NSScreen.screens.first(where: { screenID($0) == p.screen }) else { return }
+              let p = try? JSONDecoder().decode(Placement.self, from: data) else { return log("no placement to restore") }
+        guard let screen = NSScreen.screens.first(where: { screenID($0) == p.screen }) else {
+            return log("placement's screen isn't connected; \(describePanel())")
+        }
         let f = screen.visibleFrame, size = panel.frame.size
         let x = min(max(screen.frame.minX + p.left, f.minX), f.maxX - size.width)
         let y = min(max(screen.frame.maxY - p.top - size.height, f.minY), f.maxY - size.height)
         let target = NSRect(origin: NSPoint(x: x, y: y), size: size)
-        guard target != panel.frame else { return }
+        guard target != panel.frame else { return log("panel already in place on \(screen.localizedName)") }
         panel.setFrame(target, display: true)
         log("panel put back on its screen")
     }
@@ -79,7 +85,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if NSEvent.pressedMouseButtons & 1 != 0 { savePlacement() }
     }
 
-    func windowDidEndLiveResize(_ notification: Notification) { savePlacement() }
+    // macOS reports putting the panel back on another screen as a resize, with no mouse down.
+    func windowDidResize(_ notification: Notification) {
+        if NSEvent.pressedMouseButtons & 1 != 0 { savePlacement() }
+    }
 
     // The panel's frame as macOS saved it: "x y width height", then the screen's.
     private func savedFrame() -> NSRect? {
@@ -89,7 +98,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     @objc private func screensChanged() {
-        // macOS moves windows around just after it reports the change, so this waits for it.
+        // macOS has usually moved its windows by the time it reports the change, but can keep
+        // rearranging them for a moment after, so this waits.
+        log("screens changed: \(NSScreen.screens.map(\.localizedName).joined(separator: ", ")); \(describePanel())")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.restorePlacement() }
     }
 
