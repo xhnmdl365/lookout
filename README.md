@@ -157,7 +157,8 @@ open Lookout.app
 To update later: `git pull`, then `./build.sh` again and reopen the app. You can move
 `Lookout.app` to `/Applications` if you like; it keeps its data in its own folder either way.
 
-The panel stays on top of other windows. Closing or minimizing it only hides it; click Lookout
+The panel stays on top of other windows, and on the screen you put it on: plugging in or
+unplugging a monitor doesn't move it to another one. Closing or minimizing it only hides it; click Lookout
 in the Dock (or its menu bar icon) to bring it back. To rebuild the app icon after changing it:
 `swift scripts/make-icon.swift`.
 

@@ -34,6 +34,65 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationWillTerminate(_ notification: Notification) { log("terminate") }
 
+    // MARK: Keeping the panel on its screen
+
+    // Where the user put the panel: which screen, and where on it. A saved frame alone is a point
+    // in the space all screens share, measured from the main screen, so when a monitor that
+    // becomes the main screen is plugged in, the same point lands on another screen.
+    private struct Placement: Codable {
+        var screen: String  // the display's UUID, which stays the same across reconnections
+        var left: Double    // from the screen's left edge to the panel's
+        var top: Double     // from the screen's top edge to the panel's
+    }
+    private let placementKey = "panelPlacement"
+
+    private func screenID(_ screen: NSScreen) -> String? {
+        guard let n = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(n.uint32Value)?.takeRetainedValue() else { return nil }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+
+    private func savePlacement() {
+        guard let screen = panel.screen, let id = screenID(screen) else { return }
+        let p = Placement(screen: id, left: panel.frame.minX - screen.frame.minX, top: screen.frame.maxY - panel.frame.maxY)
+        UserDefaults.standard.set(try? JSONEncoder().encode(p), forKey: placementKey)
+    }
+
+    // Puts the panel back where the user left it, if that screen is connected; otherwise it stays
+    // where macOS put it, and goes back once that screen returns.
+    private func restorePlacement() {
+        guard let data = UserDefaults.standard.data(forKey: placementKey),
+              let p = try? JSONDecoder().decode(Placement.self, from: data),
+              let screen = NSScreen.screens.first(where: { screenID($0) == p.screen }) else { return }
+        let f = screen.visibleFrame, size = panel.frame.size
+        let x = min(max(screen.frame.minX + p.left, f.minX), f.maxX - size.width)
+        let y = min(max(screen.frame.maxY - p.top - size.height, f.minY), f.maxY - size.height)
+        let target = NSRect(origin: NSPoint(x: x, y: y), size: size)
+        guard target != panel.frame else { return }
+        panel.setFrame(target, display: true)
+        log("panel put back on its screen")
+    }
+
+    // Only the user's own moves count: macOS also moves the panel when screens change, and those
+    // must not replace where the user put it.
+    func windowDidMove(_ notification: Notification) {
+        if NSEvent.pressedMouseButtons & 1 != 0 { savePlacement() }
+    }
+
+    func windowDidEndLiveResize(_ notification: Notification) { savePlacement() }
+
+    // The panel's frame as macOS saved it: "x y width height", then the screen's.
+    private func savedFrame() -> NSRect? {
+        let n = (UserDefaults.standard.string(forKey: "NSWindow Frame ClaudeTasksPanel") ?? "")
+            .split(separator: " ").compactMap { Double($0) }
+        return n.count >= 4 ? NSRect(x: n[0], y: n[1], width: n[2], height: n[3]) : nil
+    }
+
+    @objc private func screensChanged() {
+        // macOS moves windows around just after it reports the change, so this waits for it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self.restorePlacement() }
+    }
+
     // Opening the app again (Finder, Spotlight, `open`) brings the panel back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showPanel()
@@ -174,6 +233,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             panel.setFrameOrigin(NSPoint(x: f.maxX - 380, y: f.maxY - 620))
         }
         panel.setFrameAutosaveName("ClaudeTasksPanel")
+        if UserDefaults.standard.data(forKey: placementKey) == nil {
+            // The first run that keeps a placement takes it from the frame saved last time, not
+            // from where macOS just put the panel: it moves a window to the main screen when its
+            // screen's usable area has changed since (the Dock moved there, say).
+            if let saved = savedFrame(), NSScreen.screens.contains(where: { $0.frame.contains(NSPoint(x: saved.midX, y: saved.midY)) }) {
+                panel.setFrame(saved, display: false)
+            }
+            savePlacement()
+        } else {
+            restorePlacement()
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(screensChanged),
+                                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
         panel.orderFrontRegardless()
         renderTimer = Timer.scheduledTimer(timeInterval: 2, target: self, selector: #selector(renderIfAsked),
                                            userInfo: nil, repeats: true)
